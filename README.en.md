@@ -4,7 +4,7 @@
 
 QuizPilot is an AI study helper for practice questions on the web, as a Chrome extension. One click on a practice, homework or self-test page reads the questions and suggests answers with a confidence score, so you can check your reasoning and find the gaps.
 
-This repository holds the source of the QuizPilot extension and its model adapters. Website: <https://quizpilot.link>
+This repository holds the source of the QuizPilot extension and its model adapters. Official website: <https://quizpilot.link> (not affiliated with quizpilot.io or quizpilot.ai).
 
 **Install**: [Chrome Web Store](https://chromewebstore.google.com/detail/quizpilot/gloldlbaimjdhcpgpcdcihcekfclgeha)
 
@@ -21,7 +21,7 @@ This repository holds the source of the QuizPilot extension and its model adapte
 ## Two ways to use it
 
 - **Free**: add your own model API key (Jev, or any OpenAI-compatible service, local models included). The key stays in your browser, and questions go straight from the browser to the provider you chose, never through our servers. All of that code is in this repository, so you can check it.
-- **Credits**: sign in to the hosted service at quizpilot.link and pay per use. Its backend is not in this repository; extensions you build yourself use Free mode only.
+- **Paid**: sign in to the hosted service at quizpilot.link and pay per answered question (1 in Fast mode, 10 in Accurate mode, nothing for unanswered questions). Its backend is not in this repository; extensions you build yourself use Free mode only.
 
 ## Layout
 

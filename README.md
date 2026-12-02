@@ -4,7 +4,7 @@
 
 QuizPilot 是面向网页练习题的 AI 学习助手（Chrome 扩展）。在练习、作业或自测页面上点一下，它会读取题目、给出参考答案和置信度，帮你检查思路、找出薄弱点。
 
-这个仓库是 QuizPilot 扩展和模型适配层的源代码。官网：<https://quizpilot.link>
+这个仓库是 QuizPilot 扩展和模型适配层的源代码。官网：<https://quizpilot.link>（注意：QuizPilot 与 quizpilot.io、quizpilot.ai 无关）。
 
 **安装**：[Chrome 应用商店](https://chromewebstore.google.com/detail/quizpilot/gloldlbaimjdhcpgpcdcihcekfclgeha)
 
@@ -21,7 +21,7 @@ QuizPilot 是面向网页练习题的 AI 学习助手（Chrome 扩展）。在�
 ## 两种使用方式
 
 - **免费版**：填入你自己的模型 API Key（Jev，或任何兼容 OpenAI 接口的服务，包括本地模型）。Key 只保存在浏览器里，题目直接从浏览器发给你选择的服务商，不经过我们的服务器。这部分的全部代码都在本仓库里，可以自己核实。
-- **点数版**：登录后使用 quizpilot.link 提供的托管服务，按用量扣点。服务端不在本仓库中；自己构建的扩展只能使用免费版。
+- **付费版**：登录后使用 quizpilot.link 提供的托管服务，按答出的题数扣费（快速模式每题计 1 题，精准模式每题计 10 题，没答出不扣）。服务端不在本仓库中；自己构建的扩展只能使用免费版。
 
 ## 目录
 

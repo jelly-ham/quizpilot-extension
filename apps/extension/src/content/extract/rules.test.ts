@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BILIBILI_QUIZ } from '../../test/bilibili';
 import { mount, testLayout } from '../../test/dom';
 import { extractGeneric, withAnswerKeys } from './generic';
+import { BUILT_IN_RULES } from '../../lib/builtin-rules';
 import { applyRule, deriveRule, ruleKey, stableClasses, type RuleExample } from './rules';
 
 /** Options are bare divs: no input, role, hand cursor, option-ish class or "A." label. */
@@ -163,5 +164,42 @@ describe('驾校一点通: a learned rule still answers with the letter buttons'
     const rule2 = deriveRule(cards().map(example), document, testLayout)!;
     const byRule = applyRule(rule2, document, testLayout)!;
     expect(withAnswerKeys(byRule, document, testLayout)).toEqual(byRule);
+  });
+
+  it('reads a Vocabulary.com VocabTrainer question with the shipped rule', () => {
+    // Shape of the trainer's markup (cdn.vocabulary.com vocab-trainer bundle, Dec 2026).
+    mount(`
+      <ol>
+        <li class="item-play"><div class="box-question-mode-points">
+          <div class="box-question tmpl type-p">
+            <div class="questionContent">Darling and sweetheart, for example, are <strong>________</strong>.</div>
+            <div class="instructions">Choose the best word.</div>
+            <div class="choices">
+              <a accesskey="1">homophone</a><a accesskey="2">hypocorism</a>
+              <a accesskey="3">heteronym</a><a accesskey="4">homograph</a>
+            </div>
+          </div>
+        </div></li>
+      </ol>`);
+    expect(extractGeneric(document, testLayout)).toEqual([]);
+    const rule = BUILT_IN_RULES[ruleKey(new URL('https://www.vocabulary.com/vocabtrainer/'))]!;
+    expect(rule).toBeDefined();
+    expect(
+      BUILT_IN_RULES[ruleKey(new URL('https://www.vocabulary.com/lists/123456/practice'))],
+    ).toBe(rule);
+    const [q] = applyRule(rule, document, testLayout)!;
+    expect(q!.question).toMatchObject({ kind: 'single' });
+    expect(q!.question.stem).toContain('Darling and sweetheart');
+    expect(q!.question.stem).toContain('Choose the best word');
+    expect(q!.question.stem).not.toContain('homophone');
+    expect(q!.question.options!.map((o) => o.text)).toEqual([
+      'homophone',
+      'hypocorism',
+      'heteronym',
+      'homograph',
+    ]);
+    expect(q!.anchor.type === 'choice' && q!.anchor.options[1]!.control.textContent).toBe(
+      'hypocorism',
+    );
   });
 });

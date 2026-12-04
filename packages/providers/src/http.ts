@@ -34,6 +34,28 @@ export async function postJson(
   body: unknown,
   opts: PostJsonOptions,
 ): Promise<unknown> {
+  try {
+    return await postJsonOnce(url, body, opts);
+  } catch (err) {
+    if (err instanceof ProviderError && err.code !== 'aborted')
+      err.request = requestInfo(url, body);
+    throw err;
+  }
+}
+
+function requestInfo(url: string, body: unknown): ProviderError['request'] {
+  let endpoint = url;
+  try {
+    const u = new URL(url);
+    endpoint = u.origin + u.pathname;
+  } catch {
+    endpoint = url.split('?')[0]!;
+  }
+  const model = (body as { model?: unknown } | null)?.model;
+  return { endpoint, ...(typeof model === 'string' ? { model } : {}) };
+}
+
+async function postJsonOnce(url: string, body: unknown, opts: PostJsonOptions): Promise<unknown> {
   const retry = { ...DEFAULT_RETRY, ...opts.retry };
   const payload = JSON.stringify(body);
 

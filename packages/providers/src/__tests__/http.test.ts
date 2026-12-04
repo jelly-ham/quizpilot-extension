@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { postJson } from '../http';
+import { ProviderError } from '../types';
 import { fakeFetch, json } from './helpers';
 
 const opts = (fetch: ReturnType<typeof fakeFetch>, sleeps: number[] = []) => ({
@@ -30,6 +31,26 @@ describe('postJson', () => {
       code: 'overloaded',
     });
     expect(fetch.calls).toHaveLength(3);
+  });
+
+  it('names the endpoint and model on errors, never the query that may hold a key', async () => {
+    const fetch = fakeFetch(json({ error: { message: 'Invalid API Key' } }, 401));
+    await expect(
+      postJson(
+        'https://api.example.test/v1/chat/completions?key=secret',
+        { model: 'm-1' },
+        opts(fetch),
+      ),
+    ).rejects.toMatchObject({
+      code: 'auth',
+      request: { endpoint: 'https://api.example.test/v1/chat/completions', model: 'm-1' },
+    });
+    const down = fakeFetch(new TypeError('Failed to fetch'));
+    const err = (await postJson('https://down.test/v1', {}, opts(down)).catch(
+      (e) => e,
+    )) as ProviderError;
+    expect(err.request).toEqual({ endpoint: 'https://down.test/v1' });
+    expect(JSON.stringify(err.request)).not.toContain('secret');
   });
 
   it('does not retry client errors', async () => {

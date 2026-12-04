@@ -15,11 +15,19 @@ const CAPTCHA_SELECTOR = [
   'iframe[title*="captcha" i]',
   '.nc_wrapper',
 ].join(', ');
+/**
+ * Invisible reCAPTCHA (v3 or v2 invisible): the "protected by reCAPTCHA" badge sits in the
+ * corner of every page of a site that uses it. It is no challenge and asks nothing of the user.
+ */
+const INVISIBLE_CAPTCHA =
+  '.grecaptcha-badge, [data-size="invisible"], iframe[src*="size=invisible"]';
 const CAPTCHA_TEXT = /安全验证|人机验证|请完成验证|拖动滑块|按顺序点击|verify you are human/i;
 
 export function findCaptcha(root: ParentNode, layout: Layout): string | null {
   for (const el of deepQueryAll(root, CAPTCHA_SELECTOR)) {
     if (isInsideOwnUi(el) || !layout.visible(el)) continue;
+    // The badge, or the site's container holding it (data-badge="inline" sizes it to the badge).
+    if (el.closest(INVISIBLE_CAPTCHA) || el.querySelector('.grecaptcha-badge')) continue;
     const s = layout.size(el);
     if (s.width < 40 || s.height < 20) continue; // hidden stubs and tiny badges
     return el.tagName === 'IFRAME' ? 'iframe' : (el.getAttribute('class') ?? el.id);

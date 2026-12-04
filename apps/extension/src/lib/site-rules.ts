@@ -1,4 +1,5 @@
 import type { SiteRule } from '../content/extract/rules';
+import { BUILT_IN_RULES } from './builtin-rules';
 
 /** Learned layouts, keyed by ruleKey() (host + number-free path). Local to this browser. */
 interface StoredRule {
@@ -10,7 +11,11 @@ const KEY = 'siteRules';
 
 export async function getRules(): Promise<Record<string, SiteRule>> {
   const stored = ((await chrome.storage.local.get(KEY))[KEY] ?? {}) as Record<string, StoredRule>;
-  return Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, v.rule]));
+  // Learned rules win over shipped ones for the same page.
+  return {
+    ...BUILT_IN_RULES,
+    ...Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, v.rule])),
+  };
 }
 
 export async function saveRule(key: string, rule: SiteRule): Promise<void> {

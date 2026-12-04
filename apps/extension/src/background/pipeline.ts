@@ -243,7 +243,14 @@ export async function runPipeline(tab: chrome.tabs.Tab, mode: RunMode, makeSolve
           ? t('err_providerKey')
           : t('err_generic', { msg: (err as Error).message });
     if (!(err instanceof UserError)) console.error('[QuizPilot]', err);
-    log('出错', { message, stack: err instanceof UserError ? undefined : (err as Error).stack });
+    log('出错', {
+      message,
+      // Which service failed and with which model (no key), e.g. a network error to one host.
+      ...(err instanceof ProviderError && err.request
+        ? { 接口: err.request.endpoint, 模型: err.request.model }
+        : {}),
+      stack: err instanceof UserError ? undefined : (err as Error).stack,
+    });
     if (!(await show(errorState(message)))) await badge(tabId, message);
   } finally {
     busy.delete(tabId);

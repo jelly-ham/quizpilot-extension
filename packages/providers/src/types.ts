@@ -58,6 +58,12 @@ export interface Provider {
 }
 
 export class ProviderError extends Error {
+  /**
+   * Where the failed request went, for debug logs: the URL without its query (Gemini puts the
+   * key there) and the model asked for. Never the key or headers.
+   */
+  request?: { endpoint: string; model?: string };
+
   constructor(
     readonly code: ErrorCode,
     message: string,

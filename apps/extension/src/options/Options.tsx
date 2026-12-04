@@ -116,12 +116,17 @@ export function Options() {
             checked={settings.humanize}
             onChange={(v) => patch({ humanize: v })}
           />
-          <Toggle
-            label={t('opt_review')}
-            hint={t('opt_reviewHint')}
-            checked={settings.allowEscalation}
-            onChange={(v) => patch({ allowEscalation: v })}
-          />
+          {settings.mode === 'paid' ? (
+            // The server reviews low-confidence answers for every paid fast-mode request.
+            <p class="muted">{t('opt_reviewPaid')}</p>
+          ) : (
+            <Toggle
+              label={t('opt_review')}
+              hint={t('opt_reviewHint')}
+              checked={settings.allowEscalation}
+              onChange={(v) => patch({ allowEscalation: v })}
+            />
+          )}
           {settings.mode === 'paid' && (
             <Toggle
               label={t('opt_shareSamples')}

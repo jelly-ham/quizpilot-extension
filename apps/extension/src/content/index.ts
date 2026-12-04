@@ -49,6 +49,8 @@ export interface ContentApi {
   captcha(): string | null;
   /** Assist mode: outline the suggested options for the user to click. Returns how many. */
   highlight(answers: Answer[], watch?: WatchSpec): number;
+  /** Report this frame's answer verdicts now (continuous mode is about to move on). */
+  flushWatch(): void;
   clearHighlights(): void;
 }
 
@@ -120,7 +122,11 @@ if (!globalThis.__quizpilot) {
     if (watch?.check()) endWatch();
   };
   // After the page's own handlers have run, so the controls show the new state.
-  const soon = () => setTimeout(tickWatch, 50);
+  const soon = (e: Event) => {
+    // The user's own clicks and keys (not the extension's fill or the page's scripts).
+    if (e.isTrusted && e.target instanceof Node) watch?.noteInput(e.target);
+    setTimeout(tickWatch, 50);
+  };
   for (const type of ['change', 'input', 'click'])
     document.addEventListener(type, soon, { capture: true, passive: true });
   // Leaving the page: report what it showed last.
@@ -324,10 +330,15 @@ if (!globalThis.__quizpilot) {
 
     clearHighlights,
 
+    flushWatch: () => endWatch(),
+
     async next(click) {
       const found = findNext(document, domLayout);
       if (!found) return null;
       if (found.kind === 'submit' || !click) return { kind: found.kind, label: found.label };
+      // Continuous mode moves on: what the questions show now is the verdict, before the page
+      // starts swapping them.
+      endWatch();
       found.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       await new Promise((r) => setTimeout(r, 150));
       press(found.el);

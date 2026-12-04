@@ -431,6 +431,9 @@
   "opt_reviewHint": {
     "message": "When a multiple-choice or true/false answer is uncertain, the review model answers it again (one more model call; pick the review model under Routing in Free mode models)."
   },
+  "opt_reviewPaid": {
+    "message": "Low-confidence review: Paid Fast mode does it automatically. Multiple-choice and true/false answers the model is unsure of are answered again by a review model, at no extra charge."
+  },
   "opt_shareSamples": {
     "message": "Help improve: share question text"
   },

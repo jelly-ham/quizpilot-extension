@@ -513,6 +513,9 @@ async function pressNext(tabId: number, run: Run): Promise<NextFound> {
     const [peek] = await callFrames<NextFound>(tabId, [frameId], 'next', [false]).catch(() => []);
     const found = peek?.result ?? null;
     if (found?.kind === 'next') {
+      // Every frame reports its verdicts before the page starts moving on: the questions may sit
+      // in an iframe while the button is in the page around it.
+      await callFrames(tabId, 'all', 'flushWatch', []).catch(() => {});
       await callFrames(tabId, [frameId], 'next', [true]);
       return found;
     }

@@ -221,3 +221,49 @@ describe('fillAnswers', () => {
     ]);
   });
 });
+
+it('reads and fills only Moodle attempt questions, including per-option checkbox names', async () => {
+  const multi = new Set([8, 12, 14, 17]);
+  const cards = Array.from({ length: 20 }, (_, i) => {
+    const n = i + 1;
+    const options = ['red', 'green', 'blue']
+      .map(
+        (color, j) =>
+          `<div><label><input type="${multi.has(n) ? 'checkbox' : 'radio'}"
+        name="q42:${n}_${multi.has(n) ? 'choice' + j : 'answer'}">${color}</label></div>`,
+      )
+      .join('');
+    return `<div class="que multichoice"><div class="qtext">Pick color ${n}</div>
+      <div class="ablock"><div class="answer">${options}</div>
+      <div class="qtype_multichoice_clearchoice"><a>清空我的选择</a></div></div></div>`;
+  });
+  const items = setup(`
+    <div>智谱GLM-4-Flash<textarea rows="5"></textarea></div>
+    <form id="responseform">${cards.join('')}</form>
+    <div>跳至...<select><option>Course</option><option>Home</option></select></div>`);
+  expect(items).toHaveLength(20);
+  const { outcomes } = await fillAnswers(
+    items.map(({ question, anchor, status }, i) => {
+      const n = i + 1;
+      expect(status).toBe('ok');
+      expect(question.stem).toBe('Pick color ' + n);
+      expect(question.kind).toBe(multi.has(n) ? 'multi' : 'single');
+      return {
+        anchor,
+        answer: answer(
+          question.id,
+          multi.has(n) ? { kind: 'multi', choices: ['A', 'C'] } : { choice: 'B' },
+        ),
+      };
+    }),
+    noSleep,
+  );
+  expect(outcomes.filter((o) => o.ok)).toHaveLength(20);
+  document.querySelectorAll('.que').forEach((card, i) => {
+    expect([...card.querySelectorAll('input')].map((el) => el.checked)).toEqual(
+      multi.has(i + 1) ? [true, false, true] : [false, true, false],
+    );
+  });
+  expect(document.querySelector('textarea')!.value).toBe('');
+  expect(document.querySelector('select')!.selectedIndex).toBe(0);
+});

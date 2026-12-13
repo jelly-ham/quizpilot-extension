@@ -153,6 +153,9 @@ export function extractGeneric(
 
 /** Every question found, before answer-key rows are folded into the question they answer. */
 function extractUnmerged(root: ParentNode, layout: Layout): Extracted[] {
+  // Moodle attempts have unrelated chat inputs and a course jump menu outside the quiz.
+  const attempt = root.querySelector('form#responseform .que .qtext')?.closest('form#responseform');
+  if (attempt) root = attempt;
   // One walk over the document (and open shadow roots) for all control types.
   const found = deepQueryAll(root, `${CHOICE_SELECTOR}, select, ${TEXT_SELECTOR}`);
   const hasPassword = new WeakMap<Element, boolean>();
@@ -316,7 +319,11 @@ function groupChoices(els: Element[], ctx: Ctx): Element[][] {
     const kind = isCheckboxLike(el) ? 'c' : 'r';
     const name = el instanceof HTMLInputElement ? el.name.replace(/\[\]$/, '') : '';
     let key: string;
-    if (name) {
+    // Moodle gives each checkbox its own name (q42:8_choice0, q42:8_choice1, …).
+    const answers = kind === 'c' && el.closest('.que.multichoice .answer');
+    if (answers) {
+      key = `c:moodle:${scopeId(answers)}`;
+    } else if (name) {
       const scope = (el as HTMLInputElement).form ?? el.getRootNode();
       key = `${kind}:${scopeId(scope)}:${name}`;
     } else {
@@ -389,7 +396,14 @@ function buildChoice(group: Element[], ctx: Ctx) {
   );
   const excluded = new Set([...rows, ...labelEls]);
   const exclude = (el: Element) => excluded.has(el);
-  const { block, stemEls } = findStem(rows, new Set(group), ctx, exclude);
+  // The nearest text around Moodle options is often the clear-selection link.
+  const card = group[0]!.closest('.que');
+  const prompt = card?.querySelector('.qtext');
+  const moodle =
+    card && prompt && group.every((el) => el.closest('.que') === card && el.closest('.answer'));
+  const { block, stemEls } = moodle
+    ? { block: lowestCommonAncestor(rows)!, stemEls: [prompt] }
+    : findStem(rows, new Set(group), ctx, exclude);
   const control = isCheckboxLike(group[0]!) ? ('checkbox' as const) : ('radio' as const);
 
   return {
@@ -398,7 +412,9 @@ function buildChoice(group: Element[], ctx: Ctx) {
       const options = assignKeys(
         group.map((c, i) => ({ control: c, text: optionText(c, rows[i]!, ctx.layout) })),
       );
-      const stem = stemText(block, stemEls, { layout: ctx.layout, exclude });
+      const stem = moodle
+        ? readableText(prompt, { layout: ctx.layout })
+        : stemText(block, stemEls, { layout: ctx.layout, exclude });
       const kind: QuestionKind =
         control === 'checkbox' ? 'multi' : isJudge(options) ? 'judge' : 'single';
       return finish(

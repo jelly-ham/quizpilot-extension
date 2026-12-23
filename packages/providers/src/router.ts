@@ -1,3 +1,4 @@
+import { supportsSpanFigures } from './jev';
 import type {
   Answer,
   AnswerError,
@@ -25,6 +26,8 @@ export interface RoutingConfig {
   text?: string;
   /** Screenshot reading and needsVision questions. */
   vision?: string;
+  /** Optional Decisions route for supported figures, with vision as the fallback. */
+  imageChoice?: string;
   /** Re-ask low-confidence answers. Provider defaults to `text`. */
   escalation?: { provider?: string; threshold: number };
 }
@@ -72,9 +75,14 @@ function candidates(
   providers: ProviderSet,
 ): Provider[] {
   const ids: (string | undefined)[] = [];
-  if (prefs.provider !== 'auto') ids.push(prefs.provider);
-  if (q.needsVision) ids.push(routing.vision);
-  else if (q.kind === 'fill' || q.kind === 'essay') ids.push(routing.text);
+  // Explicit Span requests need the same format checks and unwrapped image route as auto.
+  const explicitImageChoice =
+    q.needsVision && routing.imageChoice && prefs.provider === routing.choice;
+  if (prefs.provider !== 'auto' && !explicitImageChoice) ids.push(prefs.provider);
+  if (q.needsVision) {
+    if (routing.imageChoice && supportsSpanFigures(q)) ids.push(routing.imageChoice);
+    ids.push(routing.vision);
+  } else if (q.kind === 'fill' || q.kind === 'essay') ids.push(routing.text);
   else ids.push(routing.choice, routing.text);
   // Last resort: anything configured that can do it, e.g. a BYOK user with a single model.
   ids.push(...providers.keys());
@@ -122,6 +130,19 @@ export async function routeSolve(
   const answered = new Map<string, { answer: Answer; provider: Provider }>();
   const usage: UsageRecord[] = [];
   await runGroups(groups, 'solve', ctx, answered, errors, usage);
+
+  const decision = routing.imageChoice && providers.get(routing.imageChoice);
+  const vision = routing.vision && providers.get(routing.vision);
+  if (decision && vision && decision !== vision) {
+    const retry = groups
+      .get(decision)
+      ?.filter((q) => q.needsVision && !answered.has(q.id) && canAnswer(vision, q));
+    if (retry?.length) {
+      const ids = new Set(retry.map((q) => q.id));
+      errors.splice(0, errors.length, ...errors.filter((e) => !ids.has(e.id)));
+      await runGroups(new Map([[vision, retry]]), 'solve', ctx, answered, errors, usage);
+    }
+  }
 
   // Turning review on is enough: without a configured reviewer or threshold, the text model
   // reviews anything below the default threshold.

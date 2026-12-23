@@ -51,7 +51,7 @@ const FRAME = `<!doctype html><meta charset="utf-8">
   <label><input type="radio" name="q6" value="berlin">Berlin</label>
   <label><input type="radio" name="q6" value="paris">Paris</label></div>`;
 
-const CORRECT = new Set(['4', '2', 'Paris', '珠穆朗玛峰', '长江', '100 度']);
+const CORRECT = new Set(['方形', '4', '2', 'Paris', '珠穆朗玛峰', '长江', '100 度']);
 
 // Options are bare divs with hashed classes: the generic reader finds nothing, so the extension
 // has to learn the layout from a set-of-marks screenshot. Clicking marks an option "selected".
@@ -102,6 +102,11 @@ const PRIMES = new Set(['2', '5']);
 
 function mockJev(body) {
   calls.jev++;
+  if (
+    body.state?.[1]?.type === 'image_url' &&
+    body.state[1].image_url.url.startsWith('data:image/')
+  )
+    calls.vision++;
   const answers = {};
   for (const [key, q] of Object.entries(body.questions)) {
     if (q.type === 'choice') {

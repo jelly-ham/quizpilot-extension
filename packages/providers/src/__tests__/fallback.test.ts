@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { single } from './helpers';
 import { circuitBreaker, withFallback } from '../fallback';
 import { ProviderError, type Provider } from '../types';
 
@@ -22,6 +23,28 @@ const provider = (id: string, model: string, fail?: string): Provider & { calls:
 };
 
 describe('withFallback', () => {
+  it('keeps text failover in mixed batches and never sends figures to the text backup', async () => {
+    const primary = provider('m', 'vision', 'timeout');
+    const backup = provider('b', 'text');
+    const solve = vi.spyOn(backup, 'solve');
+    const p = withFallback(primary, backup, circuitBreaker());
+    const text = single('q');
+    const image = {
+      ...single('image'),
+      needsVision: true,
+      images: [{ id: 'fig', dataUrl: 'data:image/webp;base64,AAAA' }],
+    };
+    for (let i = 0; i < 2; i++) {
+      const out = await p.solve([text, image]);
+      expect(out.answers.map((a) => a.id)).toEqual(['q']);
+      expect(out.errors).toMatchObject([{ id: 'image', code: 'needs_vision' }]);
+      expect(solve).toHaveBeenLastCalledWith([text], undefined);
+    }
+    expect(primary.calls).toBe(1);
+    await expect(p.solve([image])).rejects.toMatchObject({ code: 'timeout' });
+    expect(backup.calls).toBe(2);
+  });
+
   it('uses the backup when the primary service fails, then skips the primary for a while', async () => {
     let t = 0;
     const breaker = circuitBreaker(60_000, () => t);

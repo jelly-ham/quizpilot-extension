@@ -30,7 +30,7 @@ export const Question = z
     source: QuestionSource.default('dom'),
     /** Figures the question depends on (cropped screenshots or page images). */
     images: z.array(QuestionImage).max(4).optional(),
-    /** Answering requires looking at `images`; routes to a vision model instead of Jev. */
+    /** Answering requires looking at `images`. */
     needsVision: z.boolean().optional(),
   })
   .superRefine((q, ctx) => {

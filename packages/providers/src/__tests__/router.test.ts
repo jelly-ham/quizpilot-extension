@@ -1,5 +1,6 @@
 import type { Answer, Question } from '@quizpilot/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createJevProvider } from '../jev';
 import { routeMark, routeRead, routeSolve, type ProviderSet, type RoutingConfig } from '../router';
 import { ProviderError, type Capabilities, type Provider } from '../types';
 import { fill, judge, PNG, q, single } from './helpers';
@@ -58,6 +59,61 @@ const visual = (id: string) =>
   });
 
 describe('routeSolve', () => {
+  it.each(['budget', 'caller'])(
+    'bounds Span uploads while respecting %s cancellation',
+    async (reason) => {
+      const budget = new AbortController();
+      const caller = new AbortController();
+      const timer = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(budget.signal);
+      let calls = 0;
+      const span = createJevProvider({
+        id: 'span',
+        via: 'openrouter',
+        model: 'respan/span-02',
+        apiKey: 'test',
+        fetch: async (_url, init) => {
+          calls++;
+          if (calls === 1)
+            return Response.json({
+              model: 'span',
+              answers: { q0: { type: 'choice', choice: 'A', confidence: 1 } },
+            });
+          if (calls === 4) setTimeout(() => (reason === 'budget' ? budget : caller).abort(), 0);
+          return new Promise<Response>((_, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+              once: true,
+            }),
+          );
+        },
+      });
+      const vision = gpt(true);
+      const qs = Array.from({ length: 9 }, (_, i) => visual(String(i)));
+      try {
+        const result = routeSolve(
+          qs,
+          set(span, vision),
+          { choice: 'span', imageChoice: 'span', vision: 'gpt' },
+          auto,
+          { signal: caller.signal },
+        );
+        if (reason === 'caller') {
+          await expect(result).rejects.toMatchObject({ code: 'aborted' });
+          expect(vision.seen).toEqual([]);
+        } else {
+          const out = await result;
+          expect(out.errors).toEqual([]);
+          expect(out.answers).toHaveLength(9);
+          expect(out.answers[0]?.model).toBe('span');
+          expect(vision.seen).toEqual([qs.slice(1).map((q) => q.id)]);
+        }
+        expect(calls).toBe(4);
+        expect(timer).toHaveBeenNthCalledWith(1, 25000);
+      } finally {
+        timer.mockRestore();
+      }
+    },
+  );
+
   it('sends choice/judge to Jev, text to the LLM, needsVision to the vision model', async () => {
     const j = jev();
     const g = gpt(true);

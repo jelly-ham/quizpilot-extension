@@ -42,7 +42,31 @@ export function withFallback(
     id: primary.id,
     model: primary.model,
     capabilities: primary.capabilities,
-    solve: (qs, ctx) => run((p) => p.solve(qs, ctx), true, ctx),
+    solve: (qs, ctx) => {
+      const figures = backup.capabilities.vision ? [] : qs.filter((q) => q.needsVision);
+      return run(
+        async (p) => {
+          if (p !== backup || !figures.length) return p.solve(qs, ctx);
+          const result = await backup.solve(
+            qs.filter((q) => !q.needsVision),
+            ctx,
+          );
+          return {
+            ...result,
+            errors: [
+              ...result.errors,
+              ...figures.map((q) => ({
+                id: q.id,
+                code: 'needs_vision' as const,
+                message: 'Backup cannot read images',
+              })),
+            ],
+          };
+        },
+        !figures.length || figures.length < qs.length,
+        ctx,
+      );
+    },
   };
   async function run<T>(
     call: (p: Provider) => Promise<T>,

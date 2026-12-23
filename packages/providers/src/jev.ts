@@ -31,6 +31,7 @@ export interface JevConfig {
 export const JEV_DEFAULT_BASE_URL = 'https://api.typesafe.ai/v1';
 export const JEV_DEFAULT_MODEL = 'jev-latest';
 export const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api';
+export const OPENROUTER_SPAN_IMAGE_MODEL = 'respan/span-02';
 export const OPENROUTER_JEV_MODEL = 'typesafe/jev-1.13';
 
 /** Endpoint and default model for each way of reaching Jev. */
@@ -53,6 +54,8 @@ export function jevEndpoint(config: Pick<JevConfig, 'via' | 'baseURL' | 'model'>
 const REQUEST_CHAR_BUDGET = 40_000;
 /** Decision APIs other than Jev (Span, Solar Decide) reject more than 100 questions per request. */
 const REQUEST_QUESTION_LIMIT = 100;
+// Leave time for vision fallback and review within the extension's 120 s deadline.
+const FIGURE_BUDGET_MS = 25_000;
 
 const SUPPORTED = new Set<Question['kind']>(['single', 'multi', 'judge']);
 
@@ -93,8 +96,19 @@ interface Plan {
   keys: string[];
 }
 
+export function supportsSpanFigures(q: Question): boolean {
+  return (
+    !!q.needsVision &&
+    SUPPORTED.has(q.kind) &&
+    !!q.images?.length &&
+    q.images.length <= 4 &&
+    q.images.every((img) => /^data:image\/(png|jpeg);base64,/.test(img.dataUrl))
+  );
+}
+
 export function createJevProvider(config: JevConfig): Provider {
   const { url, model } = jevEndpoint(config);
+  const vision = config.via === 'openrouter' && model === OPENROUTER_SPAN_IMAGE_MODEL;
   const pricing = config.pricing ?? JEV_PRICING;
 
   async function call(chunk: Question[], ctx: CallCtx) {
@@ -106,9 +120,20 @@ export function createJevProvider(config: JevConfig): Provider {
       return { question: q, keys: Object.keys(expanded) };
     });
 
+    // Decisions share one state. Each figure question gets its own request.
+    const images = chunk[0]?.needsVision ? chunk[0].images : undefined;
+    const state = images?.length
+      ? [
+          STATE,
+          ...images.map((img) => ({
+            type: 'image_url',
+            image_url: { url: img.dataUrl },
+          })),
+        ]
+      : STATE;
     const raw = await postJson(
       url,
-      { state: STATE, model, questions },
+      { state, model, questions },
       {
         fetch: config.fetch ?? globalThis.fetch.bind(globalThis),
         headers: {
@@ -151,14 +176,18 @@ export function createJevProvider(config: JevConfig): Provider {
   return {
     id: config.id,
     model,
-    capabilities: capabilitiesFor('jev'),
+    capabilities: { ...capabilitiesFor('jev'), vision },
 
     async solve(questions, ctx = {}): Promise<SolveOutput> {
       const out: SolveOutput = { answers: [], errors: [], usage: ZERO_USAGE };
       const supported: Question[] = [];
       for (const q of questions) {
-        if (q.needsVision) {
-          out.errors.push({ id: q.id, code: 'needs_vision', message: 'Jev cannot read images' });
+        if (q.needsVision && !(vision && supportsSpanFigures(q))) {
+          out.errors.push({
+            id: q.id,
+            code: 'needs_vision',
+            message: 'Unsupported decision model or image format',
+          });
         } else if (SUPPORTED.has(q.kind)) {
           supported.push(q);
         } else {
@@ -170,8 +199,37 @@ export function createJevProvider(config: JevConfig): Provider {
         }
       }
 
-      const chunks = chunkRequests(supported, REQUEST_CHAR_BUDGET, REQUEST_QUESTION_LIMIT);
-      const results = await Promise.allSettled(chunks.map((chunk) => call(chunk, ctx)));
+      const textChunks = chunkRequests(
+        supported.filter((q) => !q.needsVision),
+        REQUEST_CHAR_BUDGET,
+        REQUEST_QUESTION_LIMIT,
+      );
+      const figures = supported.filter((q) => q.needsVision).map((q) => [q]);
+      const chunks = [...textChunks, ...figures];
+      const budget = figures.length ? AbortSignal.timeout(FIGURE_BUDGET_MS) : undefined;
+      const figureSignal = budget && ctx.signal ? AbortSignal.any([budget, ctx.signal]) : budget;
+
+      async function solveFigure(chunk: Question[]) {
+        const timeout = new ProviderError('timeout', 'Span image budget exhausted');
+        if (budget?.aborted) throw timeout;
+        try {
+          return await call(chunk, { ...ctx, signal: figureSignal });
+        } catch (err) {
+          // The router retries timeouts on vision, but must propagate caller cancellation.
+          if (budget?.aborted && !ctx.signal?.aborted) throw timeout;
+          throw err;
+        }
+      }
+
+      // Bound simultaneous uploads without serializing text batches behind image calls.
+      const textResults = Promise.allSettled(textChunks.map((chunk) => call(chunk, ctx)));
+      const figureResults: PromiseSettledResult<Awaited<ReturnType<typeof call>>>[] = [];
+      for (let i = 0; i < figures.length; i += 4) {
+        if (ctx.signal?.aborted) throw new ProviderError('aborted', 'request aborted');
+        figureResults.push(...(await Promise.allSettled(figures.slice(i, i + 4).map(solveFigure))));
+      }
+      const results = [...(await textResults), ...figureResults];
+      if (ctx.signal?.aborted) throw new ProviderError('aborted', 'request aborted');
 
       // If every request failed the same way, surface it as a call-level failure.
       if (results.length > 0 && results.every((r) => r.status === 'rejected')) {

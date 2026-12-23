@@ -1,3 +1,4 @@
+import { bankInstruction } from '../lib/practice';
 import { Question, type Answer } from '@quizpilot/shared';
 import type { ExtractStatus } from '../content/extract/generic';
 import { t } from '../lib/i18n';
@@ -98,6 +99,8 @@ export function formatAnswer(q: Question, a: Answer): string {
     case 'judge':
       return a.bool ? t('ans_true') : t('ans_false');
     case 'fill':
+      if (q.context === bankInstruction && Array.isArray(a.text))
+        return a.text.map((v, i) => i + 1 + '. ' + v).join('\n');
       return (Array.isArray(a.text) ? a.text : [a.text ?? '']).join('；');
     case 'essay':
       return Array.isArray(a.text) ? a.text.join('\n') : (a.text ?? '');

@@ -314,6 +314,12 @@
   "err_providerKey": {
     "message": "이 모델의 API 키가 없거나 유효하지 않습니다. 설정에서 모델을 삭제한 뒤 유효한 키로 다시 추가하세요."
   },
+  "err_invalidFill": {
+    "message": "유효한 답변을 받지 못했습니다. 문제와 모든 선택지가 보이도록 한 후 다시 시도하세요."
+  },
+  "err_byokBilling": {
+    "message": "API 키와 제공업체의 API 구독 상태 또는 잔여 한도를 확인하세요. QuizPilot에 가입하거나 로그인한 후 유료 모드로 전환하면 개인 API 키 없이 사용할 수 있습니다."
+  },
   "err_auth": {
     "message": "API 키가 잘못되었거나 접근 권한이 없습니다"
   },

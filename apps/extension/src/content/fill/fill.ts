@@ -1,6 +1,8 @@
 import type { Answer } from '@quizpilot/shared';
 import { optionForBool, type Anchor, type ChoiceOption } from '../extract/generic';
 
+import { applyPractice, practiceValues } from './practice';
+
 export interface FillOptions {
   /** Pause between questions and type text one character at a time. */
   humanize: boolean;
@@ -10,7 +12,7 @@ export interface FillOptions {
 export type FillOutcome = { id: string; ok: true } | { id: string; ok: false; reason: string };
 
 /** Restores what fill() changed. */
-export type Undo = () => void;
+export type Undo = () => void | Promise<void>;
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const jitter = (min: number, max: number) => min + Math.random() * (max - min);
@@ -26,13 +28,30 @@ export async function fillAnswers(
     if (opts.humanize && i > 0) await sleep(jitter(400, 1200));
     try {
       undos.push(snapshot(anchor));
-      await fillOne(answer, anchor, opts, sleep);
+      try {
+        await fillOne(answer, anchor, opts, sleep);
+      } catch (error) {
+        // A detached target or rejected drag can leave earlier slots changed.
+        if (anchor.type === 'text' && anchor.bank) {
+          const undo = undos.pop();
+          if (anchor.block.isConnected && undo) await undo();
+        }
+        throw error;
+      }
       outcomes.push({ id: answer.id, ok: true });
     } catch (err) {
       outcomes.push({ id: answer.id, ok: false, reason: (err as Error).message });
     }
   }
-  return { outcomes, undo: () => undos.reverse().forEach((u) => u()) };
+  return {
+    outcomes,
+    undo: async () => {
+      for (const u of undos.slice().reverse()) {
+        const result = u();
+        if (result) await result;
+      }
+    },
+  };
 }
 
 async function fillOne(
@@ -60,6 +79,7 @@ async function fillOne(
   }
 
   const texts = Array.isArray(answer.text) ? answer.text : answer.text != null ? [answer.text] : [];
+  if (anchor.bank) return applyPractice(anchor, texts);
   if (texts.length === 0) throw new Error('answer has no text');
   for (const [i, el] of anchor.blanks.entries()) {
     const value = texts[i] ?? '';
@@ -85,6 +105,7 @@ const SELECTED_CLASS =
 
 export function isChecked(el: Element): boolean {
   if (el instanceof HTMLInputElement) return el.checked;
+  if (el.hasAttribute('aria-pressed')) return el.getAttribute('aria-pressed') === 'true';
   if (el.hasAttribute('aria-checked')) return el.getAttribute('aria-checked') === 'true';
   if (el.hasAttribute('aria-selected')) return el.getAttribute('aria-selected') === 'true';
   // An option row around a hidden input: the input knows, the row's class may not.
@@ -224,6 +245,10 @@ function snapshot(anchor: Anchor): Undo {
       const order = [...states].sort(([, a], [, b]) => Number(b) - Number(a));
       for (const [o, was] of order) if (isChecked(o.control) !== was) toggle(o, was);
     };
+  }
+  if (anchor.bank) {
+    const previous = practiceValues(anchor);
+    return () => applyPractice(anchor, previous);
   }
   const values = anchor.blanks.map((el) =>
     el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement

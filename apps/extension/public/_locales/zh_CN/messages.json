@@ -314,6 +314,12 @@
   "err_providerKey": {
     "message": "这个模型的 API Key 缺失或无效。请在设置里删除这个模型，填入有效的 Key 后重新添加。"
   },
+  "err_invalidFill": {
+    "message": "模型没有返回有效答案。请确保题目和所有选项完整可见后重试。"
+  },
+  "err_byokBilling": {
+    "message": "请检查 API Key 是否正确，并确认服务商账户已开通 API 订阅或有可用额度。也可以注册或登录 QuizPilot，切换到付费版，无需自备 API Key。"
+  },
   "err_auth": {
     "message": "API Key 无效或没有权限"
   },

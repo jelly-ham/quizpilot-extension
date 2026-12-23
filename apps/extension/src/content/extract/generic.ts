@@ -36,7 +36,8 @@ export type Anchor =
     }
   | {
       type: 'text';
-      control: 'text' | 'textarea' | 'contenteditable';
+      control: 'text' | 'textarea' | 'contenteditable' | 'sequence' | 'matching' | 'bank';
+      bank?: HTMLButtonElement[];
       block: Element;
       stemEls: Element[];
       blanks: Element[];

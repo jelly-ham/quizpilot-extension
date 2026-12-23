@@ -1,5 +1,6 @@
 import type { Answer, Verdict } from '@quizpilot/shared';
 import type { Anchor } from '../extract/generic';
+import { practiceValues } from './practice';
 import { isChecked, wantedKeys } from './fill';
 
 /**
@@ -23,6 +24,7 @@ export interface WatchedVerdict {
  */
 const classOnly = (el: Element) =>
   !(el instanceof HTMLInputElement) &&
+  !el.hasAttribute('aria-pressed') &&
   !el.hasAttribute('aria-checked') &&
   !el.hasAttribute('aria-selected') &&
   el.querySelectorAll('input[type=radio], input[type=checkbox]').length === 0;
@@ -55,11 +57,13 @@ export function shownAnswer(
       .map((o) => o.key);
     return { value: [...picked].sort().join(','), picked, empty: picked.length === 0 };
   }
-  const values = anchor.blanks.map((el) =>
-    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
-      ? el.value
-      : (el.textContent ?? ''),
-  );
+  const values = anchor.bank
+    ? practiceValues(anchor)
+    : anchor.blanks.map((el) =>
+        el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+          ? el.value
+          : (el.textContent ?? ''),
+      );
   return { value: values.join('\u0001'), picked: [], empty: values.every((v) => !v.trim()) };
 }
 

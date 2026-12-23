@@ -10,6 +10,7 @@ import {
 import { ProviderError } from '@quizpilot/providers';
 import contentScript from '../content/index.ts?iife';
 import type { ContentApi } from '../content/index';
+import { checkedAnswer, practicePage } from '../lib/practice';
 import { answerErrorMessage } from '../lib/messages';
 import {
   MISSING_OPTION_TEXT,
@@ -55,6 +56,9 @@ interface Run {
   answers: Record<string, Answer>;
   items: PanelItem[];
   filled: boolean;
+  partialFill?: boolean;
+  filledIds?: string[];
+  fillId?: string;
   /** How the page was read, shown after the summary (e.g. learned layout). */
   note: string;
   footer?: string;
@@ -344,7 +348,7 @@ async function answerOnce(
         }
       : {}),
   };
-  run.items = buildItems(entries, run.answers, errors, notes);
+  run.items = buildItems(entries, run.answers, errors, settings.mode, notes);
   await saveRun(tabId, run);
 
   if (autoFill && canFill(run)) {
@@ -623,6 +627,7 @@ async function autoLoop(ctx: RunCtx, first: Page): Promise<{ run: Run | null; st
     await fill(tabId, run, humanize, log, watchSpec(ctx.settings, run));
     await saveRun(tabId, run);
     reportRun(ctx, run);
+    if (!run.filled) return finish(t('auto_notFillable'));
     answered += run.items.filter((i) => i.answer).length;
     await panel(state(run, t('auto_answered', { n: rounds }), 'busy'));
     // Even without pacing, give the page a moment to react to the answer.
@@ -681,6 +686,9 @@ export async function undoLastRun(tabId: number) {
   await callFrames(tabId, 'all', 'undo', []);
   if (!run) return;
   run.filled = false;
+  run.partialFill = false;
+  delete run.filledIds;
+  delete run.fillId;
   await saveRun(tabId, run);
   await setPanel(tabId, state(run, t('st_undone'), 'done'));
 }
@@ -724,6 +732,10 @@ async function assistLoop(ctx: RunCtx, first: Page): Promise<{ run: Run | null; 
       last = run;
       for (const e of run.entries) seen.add(e.domKey ?? questionKey(e.question));
       await saveRun(tabId, run);
+      if (!run.items.some((item) => item.answer)) {
+        reportRun(ctx, run);
+        return finish(run.items[0]?.error ?? t('item_noAnswer'));
+      }
       const marked = await highlight(tabId, run, watchSpec(ctx.settings, run));
       reportRun(ctx, run);
       log('辅助答题：已标出答案', { round: rounds, marked });
@@ -931,10 +943,30 @@ async function readRegion(
   panel: (s: PanelState | null) => Promise<unknown>,
   log: Log,
 ) {
-  if (!solver.canRead) throw new UserError(t('err_regionNeedsVision'));
+  const practice = practicePage(page.url);
+  if (!solver.canRead && !practice) throw new UserError(t('err_regionNeedsVision'));
   await panel(null);
   const [sel] = await callFrames<Rect | null>(tab.id!, [0], 'selectRegion', []);
   if (!sel?.result) return null;
+  if (practice) {
+    const [hit] = await callFrames<Question | null>(tab.id!, [0], 'regionPractice', [sel.result]);
+    if (hit?.result) {
+      log('框选直接读题', { question: describeQuestion(hit.result) });
+      return [
+        {
+          id: 'region-1',
+          localId: 'region-1',
+          frameId: 0,
+          question: { ...hit.result, id: 'region-1' },
+          status: 'ok' as const,
+          fillable: false,
+          visionChecked: false,
+          tags: [t('tag_displayOnly')],
+        },
+      ];
+    }
+    if (!solver.canRead) throw new UserError(t('err_regionNeedsVision'));
+  }
   const [vp] = await callFrames<Viewport>(tab.id!, [0], 'viewport', []);
   const crop = await cropToJpeg(await captureVisible(tab), sel.result, vp!.result!);
   await panel(busyState(t('st_readingRegion')));
@@ -985,7 +1017,14 @@ async function solveAll(entries: Entry[], settings: Settings, solver: Solver, pa
         tier: settings.mode === 'paid' ? settings.tier : 'fast',
       },
     });
-    answers.push(...out.answers);
+    const byId = new Map(batch.map((e) => [e.id, e.question]));
+    for (const answer of out.answers) {
+      const q = byId.get(answer.id);
+      if (!q) continue;
+      const verified = checkedAnswer(q, answer);
+      if (verified) answers.push(verified);
+      else errors.push({ id: q.id, code: 'invalid_response', message: t('err_invalidFill') });
+    }
     errors.push(...out.errors);
   }
   return { answers, errors };
@@ -1015,35 +1054,51 @@ async function highlight(tabId: number, run: Run, watch?: WatchSpec): Promise<nu
 
 async function fill(tabId: number, run: Run, humanize: boolean, log: Log, watch?: WatchSpec) {
   const byFrame = answersByFrame(run);
+  const completed = new Set(run.filledIds);
+  const fillId = (run.fillId ??= crypto.randomUUID());
+  let attempted = 0;
   // Frames are independent; fill them concurrently.
   await Promise.all(
-    [...byFrame].map(async ([frameId, answers]) => {
+    [...byFrame].map(async ([frameId, all]) => {
+      attempted += all.length;
+      const answers = all.filter((a) => !completed.has(entryId(frameId, a.id)));
+      if (!answers.length) return;
       const [res] = await callFrames<{ id: string; ok: boolean; reason?: string }[]>(
         tabId,
         [frameId],
         'fill',
-        [{ answers, humanize, ...(watch ? { watch } : {}) }],
+        [{ answers, fillId, humanize, ...(watch ? { watch } : {}) }],
       );
       log('填写', { frameId, outcomes: res?.result });
-      for (const o of res?.result ?? []) {
+      for (const { id } of answers) {
+        const o = res?.result?.find((outcome) => outcome.id === id) ?? {
+          id,
+          ok: false,
+          reason: t('err_pageChanged'),
+        };
         if (run.report)
           run.report.fills[entryId(frameId, o.id)] = {
             ok: o.ok,
             ...(o.reason ? { reason: o.reason } : {}),
           };
-        if (o.ok) continue;
         const item = run.items.find((i) => i.frameId === frameId && i.localId === o.id);
-        if (item) item.error = t('item_fillFailed', { reason: o.reason ?? '' });
+        if (o.ok) {
+          completed.add(entryId(frameId, o.id));
+          if (item) delete item.error;
+        } else if (item) item.error = t('item_fillFailed', { reason: o.reason ?? '' });
       }
     }),
   );
-  run.filled = true;
+  run.filledIds = [...completed];
+  run.filled = attempted > 0 && completed.size === attempted;
+  run.partialFill = completed.size > 0 && !run.filled;
 }
 
 function buildItems(
   entries: Entry[],
   answers: Record<string, Answer>,
   errors: AnswerError[],
+  mode: Settings['mode'],
   /** Why a question was not sent to the model. */
   notes: Record<string, string> = {},
 ): PanelItem[] {
@@ -1059,7 +1114,7 @@ function buildItems(
       ...(a ? { answer: formatAnswer(e.question, a) } : {}),
       ...(a?.confidence !== undefined ? { confidence: a.confidence } : {}),
       ...(err
-        ? { error: answerErrorMessage(err) }
+        ? { error: answerErrorMessage(err, mode) }
         : !a
           ? { error: notes[e.id] ?? t('item_noAnswer') }
           : {}),
@@ -1077,7 +1132,7 @@ function state(run: Run, status: string, tone: PanelState['tone']): PanelState {
     tone,
     items: run.items,
     canFill: fillable && !run.filled && !run.assist,
-    canUndo: run.filled,
+    canUndo: run.filled || !!run.partialFill,
     ...(run.footer ? { footer: run.footer } : {}),
   };
 }

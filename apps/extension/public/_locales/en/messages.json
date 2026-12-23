@@ -314,6 +314,12 @@
   "err_providerKey": {
     "message": "Your API key for this model is missing or invalid. Delete the model in Settings and add it again with a valid key."
   },
+  "err_invalidFill": {
+    "message": "The model did not return a usable answer. Try again with the full question and all options visible."
+  },
+  "err_byokBilling": {
+    "message": "Check your API key and confirm your provider has enabled API access with an active subscription or available credits. Or sign up or sign in to QuizPilot and switch to Paid mode to use it without your own API key."
+  },
   "err_auth": {
     "message": "Invalid API key or no access"
   },

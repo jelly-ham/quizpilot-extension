@@ -82,6 +82,7 @@ export interface WatchSpec {
 }
 
 export interface FillRequest {
+  fillId: string;
   answers: Answer[];
   humanize: boolean;
   watch?: WatchSpec;

@@ -24,7 +24,7 @@ import {
 } from '../lib/debug';
 import { t } from '../lib/i18n';
 import { Logo, Wordmark } from '../lib/Logo';
-import { apiErrorMessage } from '../lib/messages';
+import { apiErrorMessage, byokBillingHint } from '../lib/messages';
 import { getSettings, updateSettings, type Settings } from '../lib/settings';
 import { getShortcuts, openShortcutSettings } from '../lib/shortcuts';
 import { originPattern, PRESETS, supportsReasoning, type Preset, uniqueId } from './presets';
@@ -246,7 +246,10 @@ function ByokSection({
       ...cur,
       [config.id]: r.ok
         ? { status: 'ok', text: t('opt_testOk', { model: r.model, ms: r.latencyMs }) }
-        : { status: 'error', text: `${r.error.code}: ${r.error.message}` },
+        : {
+            status: 'error',
+            text: byokBillingHint(r.error.message) ?? `${r.error.code}: ${r.error.message}`,
+          },
     }));
   }
 

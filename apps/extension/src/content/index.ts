@@ -1,3 +1,6 @@
+import { readPractice } from './extract/practice';
+import { practicePage } from '../lib/practice';
+import type { Question } from '@quizpilot/shared';
 import type { Answer, Mark, MarkedQuestion } from '@quizpilot/shared';
 import type {
   FillRequest,
@@ -39,7 +42,8 @@ export interface ContentApi {
   page(): { url: string; title: string };
   reveal(localId: string): Promise<Reveal | null>;
   fill(req: FillRequest): Promise<FillOutcome[]>;
-  undo(): boolean;
+  undo(): Promise<boolean>;
+  regionPractice(region: Rect): Question | null;
   panel(state: PanelState | null): void;
   focus(localId: string): void;
   selectRegion(): Promise<Rect | null>;
@@ -61,7 +65,7 @@ declare global {
 
 if (!globalThis.__quizpilot) {
   let anchors = new Map<string, Extracted>();
-  let lastUndo: Undo | null = null;
+  let lastUndo: { fillId: string; restore: Undo } | null = null;
   let marked: MarkedElement[] = [];
 
   const viewport = (): Viewport => ({
@@ -155,11 +159,17 @@ if (!globalThis.__quizpilot) {
   };
 
   const api: ContentApi = {
+    regionPractice(region) {
+      if (!practicePage(location.href)) return null;
+      const hit = readPractice(document, domLayout, region);
+      return hit?.status === 'ok' ? hit.question : null;
+    },
     extract(rules) {
       const key = ruleKey(location);
       const rule = rules?.[key];
-      const applied = rule ? applyRule(rule) : null;
-      const byRule = applied && withAnswerKeys(applied);
+      const practice = practicePage(location.href) ? readPractice(document) : null;
+      const applied = !practice && rule ? applyRule(rule) : null;
+      const byRule = practice ? [practice] : applied && withAnswerKeys(applied);
       const found = byRule ?? extractGeneric(document);
       anchors = new Map(found.map((e) => [e.question.id, e]));
       return {
@@ -240,7 +250,7 @@ if (!globalThis.__quizpilot) {
       return rect.width > 0 && rect.height > 0 ? { rect, viewport: vp } : null;
     },
 
-    async fill({ answers, humanize, watch: spec }) {
+    async fill({ answers, fillId, humanize, watch: spec }) {
       const items = answers.flatMap((answer: Answer) => {
         const hit = anchors.get(answer.id);
         return hit ? [{ answer, anchor: hit.anchor }] : [];
@@ -248,7 +258,19 @@ if (!globalThis.__quizpilot) {
       // The previous run's verdicts reflect the page before this fill changes it.
       if (spec && watch && watch.runId !== spec.runId) endWatch();
       const { outcomes, undo } = await fillAnswers(items, { humanize });
-      lastUndo = undo;
+      const previous = lastUndo && lastUndo.fillId === fillId ? lastUndo.restore : null;
+      lastUndo = {
+        fillId,
+        restore: previous
+          ? async () => {
+              try {
+                await undo();
+              } finally {
+                await previous();
+              }
+            }
+          : undo,
+      };
       if (spec) {
         const ok = new Set(outcomes.filter((o) => o.ok).map((o) => o.id));
         armWatch(
@@ -267,7 +289,7 @@ if (!globalThis.__quizpilot) {
       return outcomes;
     },
 
-    undo() {
+    async undo() {
       if (!lastUndo) return false;
       // Undoing is not the user rejecting the answers: report nothing for them.
       if (watch) {
@@ -275,8 +297,9 @@ if (!globalThis.__quizpilot) {
         watch = null;
         clearInterval(watchTimer);
       }
-      lastUndo();
+      const restore = lastUndo.restore;
       lastUndo = null;
+      await restore();
       return true;
     },
 

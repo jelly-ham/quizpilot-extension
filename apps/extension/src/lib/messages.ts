@@ -4,6 +4,7 @@ import {
   type AnswerError,
   type SolveTier,
 } from '@quizpilot/shared';
+import type { Mode } from './settings';
 import type { ApiError } from './api';
 import { t } from './i18n';
 
@@ -44,8 +45,21 @@ export function apiErrorMessage(e: ApiError, tier: SolveTier = 'fast'): string {
   }
 }
 
+/** Only the user's own provider can be fixed by changing the local API key. */
+export function byokBillingHint(message: string): string | undefined {
+  if (/^HTTP 402\b/i.test(message) || message.includes('billing_no_api_budget_configured'))
+    return t('err_byokBilling');
+  return undefined;
+}
+
 /** User-facing text for one question's failure. */
-export function answerErrorMessage(e: AnswerError): string {
+export function answerErrorMessage(e: AnswerError, mode: Mode): string {
+  if (e.code === 'invalid_response' && e.message === 'invalid fill or placeholder')
+    return t('err_invalidFill');
+  if (mode === 'byok') {
+    const hint = byokBillingHint(e.message);
+    if (hint) return hint;
+  }
   switch (e.code) {
     case 'needs_vision':
       return t('err_needsVision');

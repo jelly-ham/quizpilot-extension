@@ -1,4 +1,5 @@
 import {
+  checkedAnswer,
   FALSE_WORDS,
   splitOptionKey,
   TRUE_WORDS,
@@ -23,6 +24,13 @@ const FALSE_REPLIES = new Set([...FALSE_WORDS, 'n', '0']);
 
 /** Validate a model's raw answer against the question and coerce it into an Answer. */
 export function normalizeAnswer(q: Question, raw: RawAnswer, model: string): Answer {
+  const answer = parseAnswer(q, raw, model);
+  // Validate before billing, keeping wire keys intact until the extension displays them.
+  if (!checkedAnswer(q, answer)) throw new InvalidAnswer('invalid fill or placeholder');
+  return answer;
+}
+
+function parseAnswer(q: Question, raw: RawAnswer, model: string): Answer {
   const confidence = toConfidence(raw.confidence);
   const base = {
     id: q.id,

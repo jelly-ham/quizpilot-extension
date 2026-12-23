@@ -24,6 +24,7 @@ describe('content script answer watch', () => {
     const id = read.questions[0]!.question.id;
     const answer: Answer = { id, kind: 'single', choice: 'B', model: 'm' };
     const outcomes = await api().fill({
+      fillId: 'test',
       answers: [answer],
       humanize: false,
       watch: { runId: 'run-next', share: false },
@@ -41,4 +42,37 @@ describe('content script answer watch', () => {
       verdicts: [{ id, verdict: 'kept' }],
     });
   });
+});
+
+it('undo after a partial retry restores the original state of both questions', async () => {
+  document.body.innerHTML =
+    '<main><form>' +
+    [1, 2]
+      .map(
+        (i) =>
+          '<div><p>Question ' +
+          i +
+          '?</p><label><input type="radio" name="q' +
+          i +
+          '" value="a"> A. Red</label><label><input type="radio" name="q' +
+          i +
+          '" value="b"> B. Blue</label></div>',
+      )
+      .join('') +
+    '</form></main>';
+  const qs = api().extract().questions;
+  expect(qs).toHaveLength(2);
+  const [a, b] = qs.map(({ question }) => ({
+    id: question.id,
+    kind: 'single' as const,
+    model: 'test',
+    choice: 'B',
+  }));
+  const opts = { fillId: 'retry', humanize: false };
+  const first = await api().fill({ ...opts, answers: [a!, { ...b!, choice: undefined }] });
+  expect(first.map((o) => o.ok)).toEqual([true, false]);
+  expect(await api().fill({ ...opts, answers: [b!] })).toEqual([{ id: b!.id, ok: true }]);
+  expect(document.querySelectorAll('input:checked')).toHaveLength(2);
+  expect(await api().undo()).toBe(true);
+  expect(document.querySelectorAll('input:checked')).toHaveLength(0);
 });

@@ -15,7 +15,8 @@ Answer fields by question kind:
 Rules:
 - Use option keys exactly as given, never option text.
 - Answer every question, in the same language as the question.
-- Keep fill answers short: just what goes in the blank.
+- For fill questions return real answers, never literal placeholders like <blank 1>.
+  If a word bank is provided, return one option key per position, in the requested order.
 - "confidence" is your honest probability that the answer is correct.
 - When a question has images, they follow as separate image parts labelled with the question id.`;
 
@@ -40,7 +41,7 @@ Reply with ONE JSON object and nothing else:
 {"questions":[{
   "kind": "single" | "multi" | "judge" | "fill" | "essay",
   "stem": "<question text>",
-  "options": [{"key":"A","text":"..."}],   // single / multi only
+  "options": [{"key":"A","text":"..."}],   // single / multi or fill with a word bank
   "blanks": <number>,                      // fill only
   "needsVision": true | false
 }]}
@@ -51,6 +52,9 @@ Rules:
 - Use option labels as shown (A/B/C, 1/2/3, ...). If options have no labels, use A, B, C in order.
 - kind: one correct option → single; "select all" / checkboxes → multi; true/false or 对/错 → judge;
   blanks to type in → fill (count them); open-ended → essay.
+- Matching or drag-and-drop: use fill with one blank per target. Include every numbered left
+  label or gap in the stem, and every available candidate in options. For sequencing use fill
+  with one position per item, include all options and state the requested order in the stem.
 - needsVision = true only when a figure, diagram, chart, map or picture is needed to answer and
   cannot be fully described in the stem. Describe what you can in the stem anyway.
 - Skip navigation, headers, ads, and anything that is not a question. Skip questions cut off at
